@@ -1,0 +1,152 @@
+[
+  {
+    "case_id": 1,
+    "name": "Riya Shah",
+    "company": "Shah Foods",
+    "transcript": "I met your team at the expo but I am only exploring right now. I might consider SIPs later this year once cashflow is clearer.",
+    "expected_category": "Cold",
+    "predicted_score": 40,
+    "predicted_category": "Warm",
+    "intent_level": "Medium",
+    "capital_detected": "Not explicitly stated",
+    "recommended_products": [
+      "Mutual Funds/SIP"
+    ],
+    "reason": "The lead indicates meaningful investment potential with identifiable trigger and intent signals. Scoring reflects capital cues, urgency, and product-fit clarity from the transcript.",
+    "category_match": "False"
+  },
+  {
+    "case_id": 2,
+    "name": "Amit Desai",
+    "company": "Desai Traders",
+    "transcript": "We are interested in tax-saving options and can start with a small amount next quarter. Please send details and we will review.",
+    "expected_category": "Warm",
+    "predicted_score": 55,
+    "predicted_category": "Warm",
+    "intent_level": "Medium",
+    "capital_detected": "2",
+    "recommended_products": [],
+    "reason": "The lead indicates meaningful investment potential with identifiable trigger and intent signals. Scoring reflects capital cues, urgency, and product-fit clarity from the transcript.",
+    "category_match": "True"
+  },
+  {
+    "case_id": 3,
+    "name": "Karan Mehta",
+    "company": "Mehta Infra",
+    "transcript": "I can deploy around INR 60 lakh over the next 1-2 months. I want a balanced strategy and regular review with your advisor.",
+    "expected_category": "Warm",
+    "predicted_score": 45,
+    "predicted_category": "Warm",
+    "intent_level": "Low",
+    "capital_detected": "INR 60 lakh",
+    "recommended_products": [],
+    "reason": "The lead indicates meaningful investment potential with identifiable trigger and intent signals. Scoring reflects capital cues, urgency, and product-fit clarity from the transcript.",
+    "category_match": "True"
+  },
+  {
+    "case_id": 4,
+    "name": "Neha Bansal",
+    "company": "Bansal Textiles",
+    "transcript": "We recently sold land and have about INR 1.2 crore available. We want to evaluate PMS options and begin in the coming weeks.",
+    "expected_category": "Hot",
+    "predicted_score": 75,
+    "predicted_category": "Hot",
+    "intent_level": "High",
+    "capital_detected": "INR 1.2 crore",
+    "recommended_products": [
+      "PMS"
+    ],
+    "reason": "The lead indicates meaningful investment potential with identifiable trigger and intent signals. Scoring reflects capital cues, urgency, and product-fit clarity from the transcript.",
+    "category_match": "True"
+  },
+  {
+    "case_id": 5,
+    "name": "Rahul Iyer",
+    "company": "Iyer Logistics",
+    "transcript": "I exited one unit and have INR 2 crore idle. Looking for PMS and AIF mix, and I want to lock this in within 10 days.",
+    "expected_category": "Very Hot",
+    "predicted_score": 55,
+    "predicted_category": "Warm",
+    "intent_level": "Low",
+    "capital_detected": "INR 2 crore",
+    "recommended_products": [
+      "PMS",
+      "AIF"
+    ],
+    "reason": "The lead indicates meaningful investment potential with identifiable trigger and intent signals. Scoring reflects capital cues, urgency, and product-fit clarity from the transcript.",
+    "category_match": "False"
+  },
+  {
+    "case_id": 6,
+    "name": "Sonia Patel",
+    "company": "Patel Diamonds",
+    "transcript": "Capital preservation is my priority for family wealth, but I also want growth. We can allocate INR 80 lakh this month after one strategy call.",
+    "expected_category": "Hot",
+    "predicted_score": 50,
+    "predicted_category": "Warm",
+    "intent_level": "Low",
+    "capital_detected": "INR 80 lakh",
+    "recommended_products": [],
+    "reason": "The lead indicates meaningful investment potential with identifiable trigger and intent signals. Scoring reflects capital cues, urgency, and product-fit clarity from the transcript.",
+    "category_match": "False"
+  },
+  {
+    "case_id": 7,
+    "name": "Nikhil Rao",
+    "company": "Rao Ventures",
+    "transcript": "I have INR 3.5 crore to deploy immediately after a liquidity event. I need a structured AIF + PMS proposal by tomorrow.",
+    "expected_category": "Very Hot",
+    "predicted_score": 95,
+    "predicted_category": "Very Hot",
+    "intent_level": "High",
+    "capital_detected": "INR 3.5 crore",
+    "recommended_products": [
+      "PMS",
+      "AIF"
+    ],
+    "reason": "The lead indicates meaningful investment potential with identifiable trigger and intent signals. Scoring reflects capital cues, urgency, and product-fit clarity from the transcript.",
+    "category_match": "True"
+  },
+  {
+    "case_id": 8,
+    "name": "Priya Kothari",
+    "company": "Kothari Pharma",
+    "transcript": "I am evaluating options but timeline is flexible. Could start with 25 lakh and increase based on performance.",
+    "expected_category": "Warm",
+    "predicted_score": 45,
+    "predicted_category": "Warm",
+    "intent_level": "Low",
+    "capital_detected": "25 lakh",
+    "recommended_products": [],
+    "reason": "The lead indicates meaningful investment potential with identifiable trigger and intent signals. Scoring reflects capital cues, urgency, and product-fit clarity from the transcript.",
+    "category_match": "True"
+  },
+  {
+    "case_id": 9,
+    "name": "Jay Malhotra",
+    "company": "Malhotra Realty",
+    "transcript": "Need to deploy INR 1.8 crore within 2 weeks due to treasury idle cash. Interested in downside protection and strong governance managers.",
+    "expected_category": "Very Hot",
+    "predicted_score": 85,
+    "predicted_category": "Very Hot",
+    "intent_level": "High",
+    "capital_detected": "INR 1.8 crore",
+    "recommended_products": [],
+    "reason": "The lead indicates meaningful investment potential with identifiable trigger and intent signals. Scoring reflects capital cues, urgency, and product-fit clarity from the transcript.",
+    "category_match": "True"
+  },
+  {
+    "case_id": 10,
+    "name": "Ananya Kapoor",
+    "company": "Kapoor Retail",
+    "transcript": "I want to understand long-term retirement planning first; no immediate funds committed yet.",
+    "expected_category": "Cold",
+    "predicted_score": 60,
+    "predicted_category": "Warm",
+    "intent_level": "High",
+    "capital_detected": "Not explicitly stated",
+    "recommended_products": [],
+    "reason": "The lead indicates meaningful investment potential with identifiable trigger and intent signals. Scoring reflects capital cues, urgency, and product-fit clarity from the transcript.",
+    "category_match": "False"
+  }
+]

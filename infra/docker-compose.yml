@@ -1,0 +1,20 @@
+services:
+  couchdb:
+    image: couchdb:3.4
+    container_name: finideas-couchdb
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      COUCHDB_USER: ${COUCHDB_USER}
+      COUCHDB_PASSWORD: ${COUCHDB_PASSWORD}
+      NODENAME: 127.0.0.1
+      COUCHDB_SINGLE_NODE: "true"
+    ports:
+      - "${COUCHDB_PORT:-5984}:5984"
+    volumes:
+      - couchdb_data:/opt/couchdb/data
+      - ./local.ini:/opt/couchdb/etc/local.d/local.ini
+
+volumes:
+  couchdb_data:

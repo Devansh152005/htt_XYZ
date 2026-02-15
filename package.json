@@ -1,0 +1,25 @@
+{
+  "name": "finideas-offline-followup",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm --workspace apps/pwa run dev",
+    "admin:dev": "npm --workspace apps/admin run dev",
+    "processor": "npm --workspace apps/processor run dev",
+    "build": "npm --workspace packages/shared run build && npm --workspace packages/core run build && npm --workspace apps/pwa run build",
+    "admin:build": "npm --workspace apps/admin run build",
+    "typecheck": "npm run --workspaces --if-present typecheck",
+    "test": "npm run --workspaces --if-present test",
+    "couchdb": "docker compose -f infra/docker-compose.yml up -d",
+    "couchdb:down": "docker compose -f infra/docker-compose.yml down",
+    "couchdb:apply-validation": "node scripts/apply-couchdb-validation.mjs",
+    "couchdb:cleanup-test-docs": "node scripts/cleanup-couchdb-test-docs.mjs"
+  }
+}

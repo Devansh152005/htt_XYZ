@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@finideas/shared": ["../../packages/shared/src/index.ts"]
+    },
+    "outDir": "dist",
+    "lib": ["ES2022"],
+    "types": ["node"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "noEmitOnError": true
+  },
+  "include": ["src"]
+}
