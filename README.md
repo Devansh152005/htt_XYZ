@@ -1,89 +1,118 @@
-# FinIdeas Offline-First Conference Follow-up System
+# FinIdeas Engage
 
-Pilot-ready, hackathon-grade MVP to capture conference leads offline, preserve context (text + audio), auto de-duplicate, and drive structured follow-ups with reliable sync.
+Offline-first lead capture, follow-up operations, and AI-assisted insights for conference/sales workflows.
 
-## Stack
-- React + Vite + TypeScript PWA
-- PouchDB (offline browser DB)
-- CouchDB (sync target via Docker)
-- Fuse.js (fuzzy duplicate detection)
-- Vitest (unit tests)
+## What this project includes
 
-## Toolchain Baseline
-- Vite `7.x`
-- Vitest `4.x`
-- vite-plugin-pwa `1.2.x`
-- Recommended Node.js: `20.19+` (or `22.12+`)
+- **PWA app** for field users (`apps/pwa`) to capture and manage leads offline.
+- **Admin dashboard** (`apps/admin`) for manager operations and AI Insights.
+- **Core domain/data layer** (`packages/core`, `packages/shared`) with lead validation, dedupe, merge, and sync logic.
+- **Processor service** (`apps/processor`) for note enrichment and lead intelligence orchestration.
+- **AI scoring backend** (`apps/processor/intelligence`) built with FastAPI.
+- **CouchDB infra** (`infra`) for sync and persistence.
 
-## Repo Structure
-- `apps/pwa` — web app with 4 MVP pages
-- `apps/admin` — read-only admin dashboard for sales managers
-- `packages/shared` — domain types + scoring/normalization rules
-- `packages/core` — PouchDB repositories, dedupe, merge, sync
-- `infra` — CouchDB local setup
+## Tech stack
 
-## Quick Start
-1. Install dependencies:
+- React + Vite + TypeScript
+- PouchDB (offline/local)
+- CouchDB (remote sync target)
+- FastAPI (AI scoring API)
+- Local Whisper/Tesseract tooling for transcript/OCR processing
+
+## Repository structure
+
+- `apps/pwa` — user-facing offline web app
+- `apps/admin` — admin dashboard + AI Insights
+- `apps/processor` — Node/TS background processor
+- `apps/processor/intelligence` — FastAPI AI-scoring service
+- `packages/core` — repositories, dedupe/merge/sync orchestration
+- `packages/shared` — types, validation, utility rules
+- `infra` — docker-compose + CouchDB local config
+- `scripts` — data seeding and CouchDB helper scripts
+
+## Prerequisites
+
+- Node.js `20.19+` (or `22.12+`)
+- npm
+- Docker + Docker Compose
+- Python 3.10+ (for AI backend)
+
+Optional but recommended for local enrichment:
+
+- `tesseract` (OCR)
+- `ffmpeg` + `whisper` CLI (speech-to-text)
+
+macOS install examples:
+
+- `brew install tesseract`
+- `brew install ffmpeg`
+- `pipx install openai-whisper` (or `python3 -m pip install -U openai-whisper`)
+
+## Quick start
+
+1. Install JS dependencies:
    - `npm install`
 2. Start CouchDB:
    - `cp infra/.env.example infra/.env`
    - `npm run couchdb`
    - `npm run couchdb:apply-validation`
-3. Run app:
-   - `npm run dev`
-4. Open `http://localhost:5173`
+3. Start apps/services (separate terminals):
+   - PWA: `npm run dev`
+   - Admin: `npm run admin:dev`
+   - Processor: `npm run processor`
+4. Start AI scoring backend:
+   - `cd apps/processor/intelligence`
+   - `python3 -m venv .venv`
+   - `.venv/bin/pip install -r requirements.txt`
+   - `.venv/bin/uvicorn main:app --host 127.0.0.1 --port 8001`
 
-## Admin Dashboard (Sales Managers)
-- Runs as a separate read-only app on port `5176`.
-- Uses the same CouchDB credentials/env vars (`VITE_COUCHDB_URL`, `VITE_COUCHDB_USER`, `VITE_COUCHDB_PASSWORD`).
+## Local URLs
 
-Run:
-- `npm run admin:dev`
+- PWA: `http://localhost:5173`
+- Admin: `http://127.0.0.1:5176`
+- AI API docs: `http://127.0.0.1:8001/docs`
+- CouchDB: `http://127.0.0.1:5984/`
+- CouchDB Fauxton: `http://127.0.0.1:5984/_utils/`
 
-Build:
-- `npm run admin:build`
+## NPM scripts
 
-## CouchDB Server-side Schema Guard
-- Validation is enforced with CouchDB `validate_doc_update` in `_design/schema_validation`.
-- Run `npm run couchdb:apply-validation` whenever the database is recreated.
-- This blocks invalid direct writes (for example via `curl`) in addition to app-side validation.
-- Lead email and phone are format-checked server-side (`email` regex, `phone` 7-15 digits).
-- Cleanup smoke-test docs with: `npm run couchdb:cleanup-test-docs`.
+- `npm run dev` — run PWA dev server
+- `npm run admin:dev` — run admin dev server
+- `npm run processor` — run processor worker
+- `npm run build` — build shared/core + PWA
+- `npm run admin:build` — build admin app
+- `npm run typecheck` — workspace typecheck
+- `npm run test` — workspace tests
+- `npm run couchdb` / `npm run couchdb:down` — start/stop CouchDB
+- `npm run couchdb:apply-validation` — apply DB validation design doc
 
-## Optional: Audio→Text + Business Card OCR (Local Processor)
+## AI Insights behavior (Admin)
 
-This repo includes a local processor (`apps/processor`) that watches CouchDB for new audio/image notes and fills in:
-- `transcriptText` for audio notes (Speech-to-Text)
-- `ocrText` + `ocrExtracted` for image notes (Business card OCR)
+AI Insights now supports cluster-aware transcript aggregation for duplicate identities:
 
-### Install prerequisites (macOS)
+- Identity cluster by **same normalized phone OR same normalized email**.
+- Aggregates context from all linked **text notes + audio transcripts**.
+- Deterministic ordering by `createdAt` (ascending), with note-id tie-break.
+- Text de-duplication to avoid repeated snippets.
+- Scoring uses the merged transcript context, not only latest note.
+- Conflict-safe lead updates with retry in offline/sync race scenarios.
 
-OCR (required for OCR):
-- `brew install tesseract`
+## Data seeding
 
-Speech-to-text (required for transcription):
-- `brew install ffmpeg`
-- Install Whisper CLI (pick one):
-  - `pipx install openai-whisper`
-  - or `python3 -m pip install -U openai-whisper`
+Useful scripts:
 
-### Run processor
-- In a separate terminal: `npm run processor`
+- `node scripts/seed-sales-demo.mjs`
+- `node scripts/seed-ai-insights-demo.mjs`
+- `node scripts/seed-quality-15.mjs`
 
-### Demo flow
-1. Record an audio note and/or add a business card photo in **Lead Detail** (works offline).
-2. Go online and click **Sync Now** in **Leads** to push notes + attachments to CouchDB.
-3. The processor writes transcript/OCR back into the same note doc.
-4. Click **Sync Now** again to pull results into the PWA and view them inline.
+## Troubleshooting
 
-## 2-Minute Demo Script
-1. Open app and create a lead in **New Lead**.
-2. Open DevTools and set network to Offline.
-3. Add text note + record audio note on **Lead Detail**.
-4. Create follow-up task in **Follow-ups**.
-5. Return network Online and click **Sync Now** in **Leads**.
-6. Show sync timestamp and dedupe badge (create similar lead with same phone/email to trigger).
+- **Processor exits / no scoring updates:** ensure only one processor instance is running.
+- **AI scoring timeouts:** verify FastAPI backend is up on `8001` and local model runtime is healthy.
+- **No transcript/OCR updates:** verify Whisper/Tesseract commands are installed and accessible in shell path.
+- **Couch sync issues:** re-run `npm run couchdb:apply-validation` after DB reset and confirm `infra/.env` credentials.
 
 ## Notes
-- Browser replication requires CouchDB CORS enabled (configured in `infra/docker-compose.yml`).
-- No external paid services are used.
+
+- This project is local-first; many updates are eventually consistent after sync.
+- Keep processor and AI backend running during transcript/OCR/AI demo flows.
