@@ -3,6 +3,14 @@ import type { LeadAiScoring, LeadDoc } from "@finideas/core";
 import type { AdminDataset } from "../lib/analytics";
 import { core } from "../services/core";
 
+type TranscriptSnippet = {
+  leadId: string;
+  noteId: string;
+  sourceType: "text_note" | "audio_transcript";
+  createdAt: string;
+  text: string;
+};
+
 type AiLeadRow = {
   leadId: string;
   name: string;
@@ -15,6 +23,158 @@ type AiLeadRow = {
 };
 
 type CategoryFilter = "All" | LeadAiScoring["category"];
+
+type ParsedTranscriptEntry = {
+  createdAt: string;
+  sourceType: string;
+  leadId: string;
+  text: string;
+};
+
+function normalizeEmailForIdentity(value: string | undefined): string {
+  return (value || "").trim().toLowerCase();
+}
+
+function normalizePhoneForIdentity(value: string | undefined): string {
+  return (value || "").replace(/\D/g, "").slice(-10);
+}
+
+function getLeadIdentity(lead: LeadDoc): { email: string; phone: string } {
+  return {
+    email: lead.normalizedEmail || normalizeEmailForIdentity(lead.email),
+    phone: lead.normalizedPhone || normalizePhoneForIdentity(lead.phone),
+  };
+}
+
+function resolveIdentityCluster(seedLead: LeadDoc, allLeads: LeadDoc[]): LeadDoc[] {
+  const byId = new Map(allLeads.map((lead) => [lead._id, lead]));
+  const emailToIds = new Map<string, Set<string>>();
+  const phoneToIds = new Map<string, Set<string>>();
+
+  for (const lead of allLeads) {
+    const identity = getLeadIdentity(lead);
+    if (identity.email) {
+      if (!emailToIds.has(identity.email)) emailToIds.set(identity.email, new Set());
+      emailToIds.get(identity.email)!.add(lead._id);
+    }
+    if (identity.phone) {
+      if (!phoneToIds.has(identity.phone)) phoneToIds.set(identity.phone, new Set());
+      phoneToIds.get(identity.phone)!.add(lead._id);
+    }
+  }
+
+  const queue: string[] = [seedLead._id];
+  const seen = new Set<string>();
+  const cluster: LeadDoc[] = [];
+
+  while (queue.length) {
+    const currentId = queue.shift()!;
+    if (seen.has(currentId)) continue;
+    seen.add(currentId);
+
+    const current = byId.get(currentId);
+    if (!current) continue;
+    cluster.push(current);
+
+    const identity = getLeadIdentity(current);
+    const emailMatches = identity.email ? emailToIds.get(identity.email) : undefined;
+    const phoneMatches = identity.phone ? phoneToIds.get(identity.phone) : undefined;
+
+    for (const nextId of [...(emailMatches ?? []), ...(phoneMatches ?? [])]) {
+      if (!seen.has(nextId)) queue.push(nextId);
+    }
+  }
+
+  return cluster.sort((a, b) => a._id.localeCompare(b._id));
+}
+
+function chooseCanonicalLead(cluster: LeadDoc[]): LeadDoc {
+  return [...cluster].sort((a, b) => {
+    const time = b.updatedAt.localeCompare(a.updatedAt);
+    if (time !== 0) return time;
+    return a._id.localeCompare(b._id);
+  })[0];
+}
+
+function fingerprintText(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function aggregateMergedTranscript(cluster: LeadDoc[], dataset: AdminDataset): {
+  mergedTranscript: string;
+  sourceLeadIds: string[];
+  sourceNoteIds: string[];
+  snippetCount: number;
+} | null {
+  const snippets: TranscriptSnippet[] = [];
+
+  for (const lead of cluster) {
+    const notes = dataset.notesByLead[lead._id] ?? [];
+    for (const note of notes) {
+      if (note.kind === "text" && note.text?.trim()) {
+        snippets.push({
+          leadId: lead._id,
+          noteId: note._id,
+          sourceType: "text_note",
+          createdAt: note.createdAt,
+          text: note.text.trim(),
+        });
+      }
+
+      if (note.kind === "audio" && note.transcriptStatus === "done" && note.transcriptText?.trim()) {
+        snippets.push({
+          leadId: lead._id,
+          noteId: note._id,
+          sourceType: "audio_transcript",
+          createdAt: note.createdAt,
+          text: note.transcriptText.trim(),
+        });
+      }
+    }
+  }
+
+  if (!snippets.length) return null;
+
+  const ordered = snippets.sort((a, b) => {
+    const time = a.createdAt.localeCompare(b.createdAt);
+    if (time !== 0) return time;
+    return a.noteId.localeCompare(b.noteId);
+  });
+
+  const seenFingerprint = new Set<string>();
+  const unique: TranscriptSnippet[] = [];
+  for (const snippet of ordered) {
+    const fingerprint = fingerprintText(snippet.text);
+    if (!fingerprint || seenFingerprint.has(fingerprint)) continue;
+    seenFingerprint.add(fingerprint);
+    unique.push(snippet);
+  }
+
+  if (!unique.length) return null;
+
+  const mergedTranscript = unique
+    .map(
+      (snippet) =>
+        `[${snippet.createdAt}] (${snippet.sourceType}) [${snippet.leadId}] ${snippet.text}`,
+    )
+    .join("\n\n");
+
+  return {
+    mergedTranscript,
+    sourceLeadIds: [...new Set(unique.map((snippet) => snippet.leadId))],
+    sourceNoteIds: unique.map((snippet) => snippet.noteId),
+    snippetCount: unique.length,
+  };
+}
+
+function isConflictLikeError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.toLowerCase().includes("conflict") || message.includes("409");
+}
+
+async function waitFor(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function parseAiErrorMessage(raw: string, status: number): string {
   const text = (raw || "").trim();
@@ -47,6 +207,34 @@ function scoreTone(score: number): string {
   return "cold";
 }
 
+function parseTranscriptEntries(transcriptText: string): ParsedTranscriptEntry[] {
+  const chunks = transcriptText
+    .split(/\n\s*\n/g)
+    .map((chunk) => chunk.trim())
+    .filter(Boolean);
+
+  const parsed: ParsedTranscriptEntry[] = [];
+  for (const chunk of chunks) {
+    const match = chunk.match(/^\[(.+?)\]\s+\((.+?)\)\s+\[(.+?)\]\s+([\s\S]+)$/);
+    if (!match) continue;
+
+    parsed.push({
+      createdAt: match[1],
+      sourceType: match[2],
+      leadId: match[3],
+      text: match[4].trim(),
+    });
+  }
+
+  return parsed;
+}
+
+function sourceLabel(sourceType: string): string {
+  if (sourceType === "text_note") return "Text Note";
+  if (sourceType === "audio_transcript") return "Audio Transcript";
+  return sourceType;
+}
+
 export function AIInsightsPage({ dataset }: { dataset: AdminDataset }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("All");
@@ -55,21 +243,47 @@ export function AIInsightsPage({ dataset }: { dataset: AdminDataset }) {
   const [runningLeadId, setRunningLeadId] = useState<string | null>(null);
   const [runningAll, setRunningAll] = useState(false);
 
-  async function scoreLead(lead: LeadDoc): Promise<boolean> {
-    const notes = (dataset.notesByLead[lead._id] ?? []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    const transcript =
-      notes.find((note) => note.transcriptText?.trim())?.transcriptText?.trim() ??
-      notes.find((note) => note.text?.trim())?.text?.trim() ??
-      "";
+  async function updateLeadWithRetry(leadId: string, patch: Partial<LeadDoc>, maxAttempts = 4): Promise<void> {
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        await core.updateLead(leadId, patch, "manager-ai");
+        return;
+      } catch (error) {
+        if (!isConflictLikeError(error) || attempt === maxAttempts) {
+          throw error;
+        }
+        await waitFor(attempt * 120);
+      }
+    }
+  }
 
-    if (!transcript) {
+  async function scoreLead(seedLead: LeadDoc): Promise<boolean> {
+    const cluster = resolveIdentityCluster(seedLead, dataset.leads);
+    const canonical = chooseCanonicalLead(cluster);
+    const aggregated = aggregateMergedTranscript(cluster, dataset);
+    if (!aggregated) {
       return false;
+    }
+
+    const mergedTranscript = aggregated.mergedTranscript;
+
+    if (canonical.aiScoring && (canonical.aiTranscript || "").trim() === mergedTranscript.trim()) {
+      const reusePatch: Partial<LeadDoc> = {
+        aiScoring: canonical.aiScoring,
+        aiScoredAt: canonical.aiScoredAt ?? canonical.updatedAt,
+        aiTranscript: mergedTranscript,
+        qualityScore: canonical.qualityScore,
+      };
+      for (const lead of cluster) {
+        await updateLeadWithRetry(lead._id, reusePatch);
+      }
+      return true;
     }
 
     const response = await fetch("/lead-intelligence/score", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ transcript }),
+      body: JSON.stringify({ transcript: mergedTranscript }),
     });
 
     if (!response.ok) {
@@ -80,27 +294,28 @@ export function AIInsightsPage({ dataset }: { dataset: AdminDataset }) {
     const data = (await response.json()) as LeadAiScoring & { score: number };
     const qualityScore: LeadDoc["qualityScore"] = data.score > 80 ? "high" : data.score >= 60 ? "medium" : "low";
     const now = new Date().toISOString();
+    const aiScoring: LeadAiScoring = {
+      score: data.score,
+      category: data.category,
+      capital_detected: data.capital_detected,
+      primary_trigger: data.primary_trigger,
+      intent_level: data.intent_level,
+      emotional_drivers: data.emotional_drivers,
+      recommended_products: data.recommended_products,
+      next_best_action: data.next_best_action,
+      reason: data.reason,
+    };
 
-    await core.updateLead(
-      lead._id,
-      {
-        aiScoring: {
-          score: data.score,
-          category: data.category,
-          capital_detected: data.capital_detected,
-          primary_trigger: data.primary_trigger,
-          intent_level: data.intent_level,
-          emotional_drivers: data.emotional_drivers,
-          recommended_products: data.recommended_products,
-          next_best_action: data.next_best_action,
-          reason: data.reason,
-        },
-        aiScoredAt: now,
-        aiTranscript: transcript,
-        qualityScore,
-      },
-      "manager-ai",
-    );
+    const patch: Partial<LeadDoc> = {
+      aiScoring,
+      aiScoredAt: now,
+      aiTranscript: mergedTranscript,
+      qualityScore,
+    };
+
+    for (const lead of cluster) {
+      await updateLeadWithRetry(lead._id, patch);
+    }
 
     return true;
   }
@@ -137,7 +352,11 @@ export function AIInsightsPage({ dataset }: { dataset: AdminDataset }) {
       }
 
       let scoredCount = 0;
+      const processedLeadIds = new Set<string>();
       for (const lead of leadsToScore) {
+        if (processedLeadIds.has(lead._id)) continue;
+        const cluster = resolveIdentityCluster(lead, dataset.leads);
+        for (const member of cluster) processedLeadIds.add(member._id);
         const scored = await scoreLead(lead);
         if (scored) scoredCount += 1;
       }
@@ -158,15 +377,15 @@ export function AIInsightsPage({ dataset }: { dataset: AdminDataset }) {
   const aiLeads = useMemo<AiLeadRow[]>(() => {
     const rows: AiLeadRow[] = [];
     for (const lead of dataset.leads) {
+      const cluster = resolveIdentityCluster(lead, dataset.leads);
+      const aggregated = aggregateMergedTranscript(cluster, dataset);
       const latestAiEvent = (dataset.eventsByLead[lead._id] ?? [])
         .filter((event) => event.payload && typeof event.payload === "object" && "aiScoring" in event.payload)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
       const eventAiScoring = latestAiEvent?.payload?.aiScoring as LeadAiScoring | undefined;
       const aiScoring = lead.aiScoring ?? eventAiScoring ?? null;
-      const notes = (dataset.notesByLead[lead._id] ?? []).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       const transcriptText =
-        notes.find((note) => note.transcriptText?.trim())?.transcriptText?.trim() ??
-        notes.find((note) => note.text?.trim())?.text?.trim() ??
+        aggregated?.mergedTranscript ??
         lead.aiTranscript?.trim() ??
         "Transcript not available for this lead in the local dataset.";
       rows.push({
@@ -277,7 +496,7 @@ export function AIInsightsPage({ dataset }: { dataset: AdminDataset }) {
 
       <div className="ai-layout">
         <aside className="ai-list card">
-          <h3>Scored Leads</h3>
+          <h3>Leads</h3>
           {!filtered.length ? (
             <p className="muted">No leads with AI scoring found yet.</p>
           ) : (
@@ -368,7 +587,7 @@ export function AIInsightsPage({ dataset }: { dataset: AdminDataset }) {
 
               <div className="ai-reason transcript-block">
                 <p className="label">Transcript Used For Scoring</p>
-                <p>{selected.transcriptText}</p>
+                <TranscriptDisplay transcriptText={selected.transcriptText} />
               </div>
 
               {selected.aiScoring ? (
@@ -404,6 +623,28 @@ function TagList({ items }: { items: string[] }) {
         <span key={item} className="chip">
           {item}
         </span>
+      ))}
+    </div>
+  );
+}
+
+function TranscriptDisplay({ transcriptText }: { transcriptText: string }) {
+  const entries = parseTranscriptEntries(transcriptText);
+
+  if (!entries.length) {
+    return <p>{transcriptText}</p>;
+  }
+
+  return (
+    <div className="transcript-entries">
+      {entries.map((entry, index) => (
+        <article className="transcript-entry" key={`${entry.createdAt}-${entry.leadId}-${index}`}>
+          <div className="transcript-entry-head">
+            <span className="chip">{sourceLabel(entry.sourceType)}</span>
+            <span className="muted">{new Date(entry.createdAt).toLocaleString()}</span>
+          </div>
+          <p className="transcript-entry-text">{entry.text}</p>
+        </article>
       ))}
     </div>
   );

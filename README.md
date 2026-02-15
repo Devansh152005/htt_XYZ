@@ -97,6 +97,15 @@ AI Insights now supports cluster-aware transcript aggregation for duplicate iden
 - Scoring uses the merged transcript context, not only latest note.
 - Conflict-safe lead updates with retry in offline/sync race scenarios.
 
+## Tasks behavior (Admin)
+
+Admin task actions are now applied against CouchDB directly (remote source of truth used by the dashboard):
+
+- `Mark Done` updates the selected task document remotely in-place.
+- Outcome-to-stage transitions are applied immediately to the linked lead (`meeting_set` → `meeting_scheduled`, etc.).
+- This removes local-cache mismatch failures where task completion could return low-level `missing` errors.
+- If a low-level error still bubbles up, the UI shows a clear refresh-and-retry message.
+
 ## Data seeding
 
 Useful scripts:

@@ -1,7 +1,7 @@
 import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { EventDoc, LeadDoc, NoteDoc, TaskDoc } from "@finideas/core";
-import { core, remoteDbUrl, remotePassword, remoteUsername } from "./services/core";
+import { remoteDbUrl, remotePassword, remoteUsername } from "./services/core";
 import { buildRepPerformance, type AdminDataset } from "./lib/analytics";
 import { SmartDashboard } from "./pages/SmartDashboard";
 import { LeadsExplorerPage } from "./pages/LeadsExplorerPage";
@@ -92,6 +92,42 @@ function authHeaders(): HeadersInit {
   };
 }
 
+async function fetchRemoteDoc<T extends DatasetDoc>(id: string): Promise<T> {
+  const response = await fetch(`${remoteDbUrl}/${encodeURIComponent(id)}`, {
+    headers: authHeaders(),
+  });
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(body || `Failed to load document ${id} (${response.status})`);
+  }
+  return (await response.json()) as T;
+}
+
+async function putRemoteDoc<T extends DatasetDoc>(doc: T): Promise<T> {
+  const response = await fetch(`${remoteDbUrl}/${encodeURIComponent(doc._id)}`, {
+    method: "PUT",
+    headers: {
+      ...authHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(doc),
+  });
+  if (!response.ok) {
+    const body = await response.text();
+    throw new Error(body || `Failed to update document ${doc._id} (${response.status})`);
+  }
+  const payload = (await response.json()) as { rev?: string };
+  return { ...doc, _rev: payload.rev ?? doc._rev };
+}
+
+function stageFromOutcome(outcome: NonNullable<TaskDoc["outcome"]>): LeadDoc["stage"] | null {
+  if (outcome === "meeting_set") return "meeting_scheduled";
+  if (outcome === "meeting_done") return "meeting_done";
+  if (outcome === "converted") return "closed_won";
+  if (outcome === "not_interested") return "closed_lost";
+  return null;
+}
+
 function toDataset(docs: DatasetDoc[]): AdminDataset {
   const leads = docs
     .filter((doc): doc is LeadDoc => doc.type === "lead" && !doc.mergedIntoId)
@@ -163,14 +199,46 @@ export function App() {
   }, []);
 
   async function onUpdateLeadStage(leadId: string, stage: LeadDoc["stage"]) {
-    await core.updateLead(leadId, { stage }, "manager");
-    await core.syncNow();
+    const lead = dataset.leads.find((item) => item._id === leadId) ?? (await fetchRemoteDoc<LeadDoc>(leadId));
+    const now = new Date().toISOString();
+    await putRemoteDoc<LeadDoc>({
+      ...lead,
+      stage,
+      updatedAt: now,
+      updatedBy: "manager",
+    });
     await load();
   }
 
   async function onCompleteTask(taskId: string, outcome: NonNullable<TaskDoc["outcome"]>, nextAction?: string) {
-    await core.completeTask(taskId, outcome, nextAction);
-    await core.syncNow();
+    const task = dataset.tasks.find((item) => item._id === taskId) ?? (await fetchRemoteDoc<TaskDoc>(taskId));
+    const now = new Date().toISOString();
+    const cleanedNextAction = nextAction?.trim();
+    if (cleanedNextAction && cleanedNextAction.length > 200) {
+      throw new Error("nextAction must be <= 200 characters");
+    }
+
+    await putRemoteDoc<TaskDoc>({
+      ...task,
+      status: "done",
+      outcome,
+      nextAction: cleanedNextAction || undefined,
+      updatedAt: now,
+    });
+
+    const nextStage = stageFromOutcome(outcome);
+    if (nextStage) {
+      const lead = dataset.leads.find((item) => item._id === task.leadId) ?? (await fetchRemoteDoc<LeadDoc>(task.leadId));
+      if (lead.stage !== nextStage) {
+        await putRemoteDoc<LeadDoc>({
+          ...lead,
+          stage: nextStage,
+          updatedAt: now,
+          updatedBy: "manager",
+        });
+      }
+    }
+
     await load();
   }
 

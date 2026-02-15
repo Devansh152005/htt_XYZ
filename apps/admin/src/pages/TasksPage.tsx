@@ -109,7 +109,12 @@ function TaskColumn({
       await onCompleteTask(taskId, outcome, nextAction);
       setStatus("Task marked done.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Failed to complete task");
+      const message = caught instanceof Error ? caught.message : "Failed to complete task";
+      setError(
+        message.trim().toLowerCase() === "missing"
+          ? "Task data is out of sync. Please refresh and try again."
+          : message,
+      );
     }
   }
 
